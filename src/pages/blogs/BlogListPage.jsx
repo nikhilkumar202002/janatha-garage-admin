@@ -4,13 +4,14 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import BlogThumbnail from '@/components/blog/BlogThumbnail'
 import { Button, Card, ConfirmDialog, DataTable, EmptyState, Input, PageHeader, Pagination, Select, StatusBadge } from '@/components/ui'
-import { useAsync } from '@/hooks/useAsync'
 import { useDebounce } from '@/hooks/useDebounce'
+import { useBlogList, useDeleteBlog, useSetBlogStatus } from '@/queries/hooks'
 import { PATHS } from '@/routes/paths'
-import { blogService } from '@/services/blogService'
 import { BLOG_STATUS, BLOG_STATUS_OPTIONS, PAGE_SIZE } from '@/utils/constants'
-import { parseApiError } from '@/utils/errors'
+import { notifyError } from '@/utils/errors'
 import { formatDate } from '@/utils/format'
+
+const SEARCH_MAX_LENGTH = 100
 
 function RowActions({ blog, busy, onToggleStatus, onDelete }) {
   const isPublished = blog.status === BLOG_STATUS.PUBLISHED
@@ -49,14 +50,18 @@ function RowActions({ blog, busy, onToggleStatus, onDelete }) {
 
 export default function BlogListPage() {
   const [searchParams, setSearchParams] = useSearchParams()
-  const page = Number(searchParams.get('page')) || 1
-  const status = searchParams.get('status') ?? ''
-  const query = searchParams.get('q') ?? ''
+  // URL params are user-editable: keep them within what the API accepts.
+  const page = Math.max(1, Math.trunc(Number(searchParams.get('page'))) || 1)
+  const rawStatus = searchParams.get('status') ?? ''
+  const status = Object.values(BLOG_STATUS).includes(rawStatus) ? rawStatus : ''
+  const query = (searchParams.get('q') ?? '').slice(0, SEARCH_MAX_LENGTH)
   const [search, setSearch] = useState(query)
   const debouncedSearch = useDebounce(search.trim())
-  const [busyId, setBusyId] = useState(null)
   const [toDelete, setToDelete] = useState(null)
-  const [deleting, setDeleting] = useState(false)
+  const statusMutation = useSetBlogStatus()
+  const deleteMutation = useDeleteBlog()
+  const busyId = statusMutation.isPending ? statusMutation.variables?.id : null
+  const deleting = deleteMutation.isPending
 
   const updateParams = useCallback(
     (changes) => {
@@ -78,42 +83,43 @@ export default function BlogListPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedSearch])
 
-  const { data, error, isLoading, reload } = useAsync(
-    () => blogService.list({ page, per_page: PAGE_SIZE, search: query, status }),
-    [page, query, status],
-  )
+  const { data, error, isLoading, isFetching, reload } = useBlogList({ page, per_page: PAGE_SIZE, search: query, status })
+
+  // A page number past the end (e.g. after deletions elsewhere) snaps back to the last page.
+  const lastPage = data?.meta?.last_page
+  useEffect(() => {
+    if (lastPage && page > lastPage) updateParams({ page: lastPage > 1 ? String(lastPage) : '' })
+  }, [lastPage, page, updateParams])
 
   const toggleStatus = async (blog) => {
+    if (statusMutation.isPending) return
     const next = blog.status === BLOG_STATUS.PUBLISHED ? BLOG_STATUS.DRAFT : BLOG_STATUS.PUBLISHED
-    if (next === BLOG_STATUS.PUBLISHED && (!blog.featured_image || !blog.excerpt || !blog.content)) {
-      toast.error('This post is incomplete.', { description: 'Add a short description, content and featured image before publishing.' })
-      return
-    }
-    setBusyId(blog.id)
     try {
-      await blogService.setStatus(blog.id, next)
+      await statusMutation.mutateAsync({ id: blog.id, status: next })
       toast.success(next === BLOG_STATUS.PUBLISHED ? 'Post published.' : 'Post moved to drafts.')
-      await reload()
     } catch (err) {
-      toast.error(parseApiError(err).message)
-    } finally {
-      setBusyId(null)
+      // The API decides whether a post is complete enough to publish (422).
+      const details = Object.values(err?.response?.status === 422 ? (err.response.data?.errors ?? {}) : {}).flat()
+      if (details.length) toast.error('This post cannot be published yet.', { id: `publish-blocked:${blog.id}`, description: details.join(' ') })
+      else notifyError(err, 'The status could not be changed.')
     }
   }
 
   const confirmDelete = async () => {
-    setDeleting(true)
+    if (deleting || !toDelete) return
     try {
-      await blogService.remove(toDelete.id)
+      await deleteMutation.mutateAsync(toDelete.id)
       toast.success('Post deleted.')
       setToDelete(null)
       // Step back a page if the last row on this page was removed.
-      if (data?.data.length === 1 && page > 1) updateParams({ page: String(page - 1) })
-      else await reload()
+      if (data?.data.length === 1 && page > 1) updateParams({ page: page - 1 > 1 ? String(page - 1) : '' })
     } catch (err) {
-      toast.error(parseApiError(err).message)
-    } finally {
-      setDeleting(false)
+      notifyError(err, 'The post could not be deleted.')
+      // Already gone (deleted in another tab): close the dialog; the list refreshes.
+      if (err?.response?.status === 404) {
+        setToDelete(null)
+        reload()
+      }
     }
   }
 
@@ -139,7 +145,13 @@ export default function BlogListPage() {
       ),
     },
     { key: 'status', header: 'Status', hideBelow: 'sm', render: (blog) => <StatusBadge status={blog.status} /> },
-    { key: 'created_at', header: 'Created', hideBelow: 'lg', className: 'whitespace-nowrap text-zinc-500', render: (blog) => formatDate(blog.created_at) },
+    {
+      key: 'published_at',
+      header: 'Published',
+      hideBelow: 'lg',
+      className: 'whitespace-nowrap text-zinc-500',
+      render: (blog) => (blog.published_at ? formatDate(blog.published_at) : <span className="text-zinc-400">—</span>),
+    },
     { key: 'updated_at', header: 'Updated', hideBelow: 'sm', className: 'whitespace-nowrap text-zinc-500', render: (blog) => formatDate(blog.updated_at) },
     {
       key: 'actions',
@@ -167,8 +179,9 @@ export default function BlogListPage() {
             <Input
               type="search"
               aria-label="Search blog posts"
-              placeholder="Search by title or slug…"
+              placeholder="Search by title or description…"
               leftIcon={Search}
+              maxLength={SEARCH_MAX_LENGTH}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
@@ -198,7 +211,7 @@ export default function BlogListPage() {
           caption="Blog posts"
           columns={columns}
           rows={data?.data}
-          isLoading={isLoading}
+          isLoading={isLoading || (isFetching && !error)}
           error={error}
           onRetry={reload}
           skeletonRows={PAGE_SIZE}

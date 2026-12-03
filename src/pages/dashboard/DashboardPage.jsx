@@ -2,10 +2,9 @@ import { FilePen, FileText, Globe, PenSquare, Plus, SearchCheck, Send } from 'lu
 import { Link } from 'react-router-dom'
 import BlogThumbnail from '@/components/blog/BlogThumbnail'
 import { Button, Card, CardHeader, DataTable, EmptyState, ErrorState, PageHeader, Skeleton, StatusBadge } from '@/components/ui'
-import { useAsync } from '@/hooks/useAsync'
 import { useAuth } from '@/hooks/useAuth'
+import { useDashboard } from '@/queries/hooks'
 import { PATHS } from '@/routes/paths'
-import { dashboardService } from '@/services/dashboardService'
 import { formatDate } from '@/utils/format'
 
 const STAT_CARDS = [
@@ -32,7 +31,7 @@ function StatCard({ card, value, isLoading }) {
 
 export default function DashboardPage() {
   const { user } = useAuth()
-  const { data, error, isLoading, reload } = useAsync(() => dashboardService.getSummary(), [])
+  const { data, error, isLoading, reload } = useDashboard()
 
   const columns = [
     {
@@ -93,7 +92,7 @@ export default function DashboardPage() {
             <Card className="overflow-hidden xl:col-span-2">
               <CardHeader
                 title="Recent blog posts"
-                description="Latest updated posts"
+                description="Newest posts"
                 action={
                   <Button to={PATHS.blogs} variant="ghost" size="sm">
                     View all

@@ -2,6 +2,7 @@ import { Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Button, FormField, Input, Modal } from '@/components/ui'
 import { IMAGE_UPLOAD } from '@/utils/constants'
+import { parseApiError } from '@/utils/errors'
 
 const isSafeUrl = (value) => /^(https?:\/\/|mailto:|tel:|\/)/i.test(value)
 
@@ -67,8 +68,9 @@ export function ImageDialog({ open, onSubmit, onClose, onUpload }) {
     try {
       const { url: uploaded } = await onUpload(file)
       setUrl(uploaded)
-    } catch {
-      setError('Upload failed. Please try again.')
+    } catch (uploadError) {
+      const { message, fieldErrors } = parseApiError(uploadError, 'Upload failed. Please try again.')
+      setError(fieldErrors.image ?? message)
     } finally {
       setUploading(false)
     }
@@ -78,7 +80,7 @@ export function ImageDialog({ open, onSubmit, onClose, onUpload }) {
     event.preventDefault()
     const value = url.trim()
     if (!value) return setError('Upload an image or enter an image URL.')
-    if (!/^(https?:\/\/|\/|data:image\/)/i.test(value)) return setError('Enter a valid image URL.')
+    if (!/^(https?:\/\/|\/)/i.test(value)) return setError('Enter a valid image URL.')
     if (!alt.trim()) return setError('Alt text helps accessibility and SEO. Please describe the image.')
     onSubmit({ src: value, alt: alt.trim() })
   }
@@ -86,18 +88,22 @@ export function ImageDialog({ open, onSubmit, onClose, onUpload }) {
   return (
     <Modal open={open} onClose={uploading ? undefined : onClose} title="Insert image" className="max-w-lg">
       <form onSubmit={submit} className="mt-4 space-y-4">
-        <input ref={fileRef} type="file" accept={IMAGE_UPLOAD.accept.join(',')} className="sr-only" onChange={(event) => handleFile(event.target.files?.[0])} />
+        <input ref={fileRef} type="file" accept={IMAGE_UPLOAD.accept.join(',')} className="sr-only" onChange={(event) => {
+            handleFile(event.target.files?.[0])
+            event.target.value = ''
+          }}
+        />
         <div className="flex items-center gap-3">
           <Button variant="secondary" leftIcon={Upload} isLoading={uploading} onClick={() => fileRef.current?.click()}>
-            Upload image
+            {uploading ? 'Uploading…' : 'Upload image'}
           </Button>
-          <span className="text-xs text-zinc-500">or paste an image URL below</span>
+          <span className="text-xs text-zinc-500">JPG, PNG or WebP up to {IMAGE_UPLOAD.maxSizeMb} MB, or paste an image URL below</span>
         </div>
-        {url && /^(https?:|data:|\/)/.test(url) && (
+        {url && /^(https?:|\/)/.test(url) && (
           <img src={url} alt="" className="max-h-48 w-full rounded-md border border-zinc-200 bg-zinc-50 object-contain" />
         )}
         <FormField id="image-url" label="Image URL">
-          <Input id="image-url" value={url.startsWith('data:') ? 'Uploaded image' : url} readOnly={url.startsWith('data:')} placeholder="https://" onChange={(event) => setUrl(event.target.value)} />
+          <Input id="image-url" value={url} placeholder="https://" onChange={(event) => setUrl(event.target.value)} disabled={uploading} />
         </FormField>
         <FormField id="image-alt" label="Alt text" required>
           <Input id="image-alt" value={alt} placeholder="Describe the image" onChange={(event) => setAlt(event.target.value)} />

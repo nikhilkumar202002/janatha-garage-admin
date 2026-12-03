@@ -2,16 +2,15 @@ import { ArrowLeft, CalendarDays, Clock, Pencil } from 'lucide-react'
 import { useMemo } from 'react'
 import { useParams } from 'react-router-dom'
 import { Button, Card, ErrorState, Skeleton, StatusBadge } from '@/components/ui'
-import { useAsync } from '@/hooks/useAsync'
+import { useBlog } from '@/queries/hooks'
 import { PATHS } from '@/routes/paths'
-import { blogService } from '@/services/blogService'
 import { BLOG_STATUS } from '@/utils/constants'
 import { formatDate, readingTime } from '@/utils/format'
 import { sanitizeHtml } from '@/utils/sanitizeHtml'
 
 export default function BlogPreviewPage() {
   const { id } = useParams()
-  const { data: blog, error, isLoading, reload } = useAsync(() => blogService.get(id), [id])
+  const { data: blog, error, isLoading, reload } = useBlog(id)
   const html = useMemo(() => sanitizeHtml(blog?.content), [blog?.content])
 
   if (error) {

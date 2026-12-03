@@ -3,14 +3,14 @@ import { useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import BlogForm from '@/components/blog/BlogForm'
 import { Button, Card, ErrorState, FormSkeleton, PageHeader } from '@/components/ui'
-import { useAsync } from '@/hooks/useAsync'
+import { useBlog, useUpdateBlog } from '@/queries/hooks'
 import { PATHS } from '@/routes/paths'
-import { blogService } from '@/services/blogService'
 import { BLOG_STATUS } from '@/utils/constants'
 
 export default function BlogEditPage() {
   const { id } = useParams()
-  const { data: blog, error, isLoading, reload, setData } = useAsync(() => blogService.get(id), [id])
+  const { data: blog, error, isLoading, reload } = useBlog(id)
+  const { mutateAsync: updateBlog } = useUpdateBlog(id)
 
   if (error) {
     return (
@@ -50,9 +50,8 @@ export default function BlogEditPage() {
         <BlogForm
           key={blog.id}
           blog={blog}
-          onSubmit={(payload) => blogService.update(blog.id, payload)}
+          onSubmit={updateBlog}
           afterSave={(saved, status) => {
-            setData(saved)
             toast.success(status === BLOG_STATUS.PUBLISHED ? 'Post published and saved.' : 'Draft saved.')
           }}
         />

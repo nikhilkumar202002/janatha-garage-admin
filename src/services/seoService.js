@@ -1,11 +1,27 @@
-import { seoApi } from './api/seo.api'
-import { seoMock } from './mock/seo.mock'
+import { api } from './api/axios'
+import { normalizeSeoPage, unwrap } from './api/normalize'
 
 /**
- * Pages import this module only. Switching from the mock service to the
- * Laravel API is a configuration change (VITE_USE_MOCK_API=false) — the
- * mock is never used in production builds.
+ * Laravel endpoints:
+ *   GET /admin/seo         -> { data: SeoPage[] }   (all pages, unpaginated)
+ *   GET /admin/seo/{id}    -> { data: SeoPage }
+ *   PUT /admin/seo/{id}    { meta_title, meta_description } -> { data: SeoPage }
+ * Only the two meta fields are ever sent; the backend must reject changes
+ * to page_name and page_url.
  */
-const useMock = import.meta.env.DEV && import.meta.env.VITE_USE_MOCK_API !== 'false'
+const seoUrl = (id) => `/admin/seo/${encodeURIComponent(id)}`
 
-export const seoService = useMock ? seoMock : seoApi
+export const seoService = {
+  async list({ signal } = {}) {
+    const rows = unwrap(await api.get('/admin/seo', { signal }))
+    return Array.isArray(rows) ? rows.map(normalizeSeoPage) : []
+  },
+
+  async get(id, { signal } = {}) {
+    return normalizeSeoPage(unwrap(await api.get(seoUrl(id), { signal })))
+  },
+
+  async update(id, { meta_title, meta_description }) {
+    return normalizeSeoPage(unwrap(await api.put(seoUrl(id), { meta_title, meta_description })))
+  },
+}

@@ -1,11 +1,14 @@
-import { dashboardApi } from './api/dashboard.api'
-import { dashboardMock } from './mock/dashboard.mock'
+import { api } from './api/axios'
+import { normalizeDashboard, unwrap } from './api/normalize'
 
 /**
- * Pages import this module only. Switching from the mock service to the
- * Laravel API is a configuration change (VITE_USE_MOCK_API=false) — the
- * mock is never used in production builds.
+ * Laravel endpoint:
+ *   GET /admin/dashboard
+ *     -> { success, data: { total_blogs, published_blogs, draft_blogs, total_seo_pages, recent_blogs: Blog[] } }
+ *        recent_blogs: the five newest posts (id, title, slug, featured_image, status, created_at, updated_at)
  */
-const useMock = import.meta.env.DEV && import.meta.env.VITE_USE_MOCK_API !== 'false'
-
-export const dashboardService = useMock ? dashboardMock : dashboardApi
+export const dashboardService = {
+  async getSummary({ signal } = {}) {
+    return normalizeDashboard(unwrap(await api.get('/admin/dashboard', { signal })))
+  },
+}

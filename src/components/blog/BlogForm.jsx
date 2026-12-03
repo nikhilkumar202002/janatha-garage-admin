@@ -1,5 +1,5 @@
 import { Eye, RefreshCw, Save, Send } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import SearchPreview from '@/components/seo/SearchPreview'
 import {
@@ -19,7 +19,7 @@ import { useUnsavedChangesWarning } from '@/hooks/useUnsavedChangesWarning'
 import { PATHS } from '@/routes/paths'
 import { blogService } from '@/services/blogService'
 import { BLOG_STATUS, SEO_LIMITS } from '@/utils/constants'
-import { applyFieldErrors, parseApiError } from '@/utils/errors'
+import { applyFieldErrors, notifyError } from '@/utils/errors'
 import { formatDateTime } from '@/utils/format'
 import { SLUG_PATTERN, slugify } from '@/utils/slugify'
 import { blogToFormValues, publishErrors, toPayload } from './blogFormValues'
@@ -34,6 +34,8 @@ export default function BlogForm({ blog, onSubmit, afterSave }) {
   const [submittingIntent, setSubmittingIntent] = useState(null)
   const [slugEdited, setSlugEdited] = useState(isEdit)
   const [formError, setFormError] = useState(null)
+  // Synchronous lock: state updates are async, so a double click could submit twice.
+  const submittingRef = useRef(false)
 
   const {
     register,
@@ -60,6 +62,8 @@ export default function BlogForm({ blog, onSubmit, afterSave }) {
   const { blocker, allowNavigation } = useUnsavedChangesWarning(isDirty && !isSubmitting)
 
   const submit = (status) => {
+    if (submittingRef.current) return
+    submittingRef.current = true
     setSubmittingIntent(status)
     setFormError(null)
     clearErrors(['excerpt', 'content', 'featured_image'])
@@ -71,6 +75,7 @@ export default function BlogForm({ blog, onSubmit, afterSave }) {
             applyFieldErrors(missing, setError)
             setFormError('Complete the highlighted fields before publishing, or save as a draft.')
             setSubmittingIntent(null)
+            submittingRef.current = false
             return
           }
         }
@@ -80,15 +85,17 @@ export default function BlogForm({ blog, onSubmit, afterSave }) {
           allowNavigation()
           afterSave?.(saved, status)
         } catch (error) {
-          const { message, fieldErrors } = parseApiError(error, 'The blog post could not be saved.')
+          const { message, fieldErrors } = notifyError(error, 'The blog post could not be saved.')
           applyFieldErrors(fieldErrors, setError)
           setFormError(message)
         } finally {
           setSubmittingIntent(null)
+          submittingRef.current = false
         }
       },
       () => {
         setSubmittingIntent(null)
+        submittingRef.current = false
         setFormError('Please fix the highlighted fields.')
       },
     )()

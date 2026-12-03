@@ -1,17 +1,18 @@
-import { Eye, EyeOff, Info, Lock, Mail } from 'lucide-react'
+import { Eye, EyeOff, Lock, Mail } from 'lucide-react'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import logo from '@/assets/brand/logo.png'
 import { Button, FormField, Input } from '@/components/ui'
-import { env } from '@/config/env'
 import { useAuth } from '@/hooks/useAuth'
+import { useSubmitLock } from '@/hooks/useSubmitLock'
 import { applyFieldErrors, parseApiError } from '@/utils/errors'
 
 export default function LoginPage() {
   const { login } = useAuth()
   const [showPassword, setShowPassword] = useState(false)
   const [formError, setFormError] = useState(null)
+  const lock = useSubmitLock()
 
   const {
     register,
@@ -20,18 +21,19 @@ export default function LoginPage() {
     formState: { errors, isSubmitting },
   } = useForm({ defaultValues: { email: '', password: '' } })
 
-  const onSubmit = async (values) => {
-    setFormError(null)
-    try {
-      // GuestRoute redirects to the requested page once the session is set.
-      const user = await login({ email: values.email.trim(), password: values.password })
-      toast.success(`Welcome back, ${user.name.split(' ')[0]}`)
-    } catch (error) {
-      const { message, fieldErrors, status } = parseApiError(error, 'Unable to sign in.')
-      applyFieldErrors(fieldErrors, setError)
-      setFormError(status === 401 || status === 422 ? message || 'These credentials do not match our records.' : message)
-    }
-  }
+  const onSubmit = (values) =>
+    lock(async () => {
+      setFormError(null)
+      try {
+        // GuestRoute redirects to the requested page once the session is set.
+        const user = await login({ email: values.email.trim(), password: values.password })
+        toast.success(user?.name ? `Welcome back, ${user.name.split(' ')[0]}` : 'Signed in.')
+      } catch (error) {
+        const { message, fieldErrors, status } = parseApiError(error, 'Unable to sign in.')
+        applyFieldErrors(fieldErrors, setError)
+        setFormError(status === 401 ? 'These credentials do not match our records.' : message)
+      }
+    })
 
   return (
     <div className="flex min-h-svh bg-app">
@@ -59,16 +61,6 @@ export default function LoginPage() {
             <h2 className="text-2xl font-semibold tracking-tight text-zinc-900">Sign in</h2>
             <p className="mt-1.5 text-sm text-zinc-500">Enter your admin account details to continue.</p>
           </div>
-
-          {import.meta.env.DEV && env.useMockApi && (
-            <div className="mb-5 flex gap-2.5 rounded-lg border border-sky-200 bg-sky-50 px-3.5 py-3 text-[13px] text-sky-800">
-              <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              <p>
-                <span className="font-medium">Development mock mode.</span> Any valid email and a password of 8+ characters will sign in.
-                Production builds always use the API.
-              </p>
-            </div>
-          )}
 
           {formError && (
             <div role="alert" className="mb-5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-3 text-[13px] text-red-700">
@@ -114,7 +106,6 @@ export default function LoginPage() {
                 }
                 {...register('password', {
                   required: 'Password is required.',
-                  minLength: { value: 8, message: 'Password must be at least 8 characters.' },
                 })}
               />
             </FormField>

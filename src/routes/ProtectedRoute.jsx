@@ -4,10 +4,16 @@ import { useAuth } from '@/hooks/useAuth'
 import { PATHS } from './paths'
 
 export default function ProtectedRoute() {
-  const { isAuthenticated, isChecking } = useAuth()
+  const { isAuthenticated, isChecking, signOutReason } = useAuth()
   const location = useLocation()
 
+  // Nothing protected renders until the stored session has been verified.
   if (isChecking) return <FullPageLoader />
-  if (!isAuthenticated) return <Navigate to={PATHS.login} replace state={{ from: location }} />
+  if (!isAuthenticated) {
+    // After an explicit logout or password change, signing in again lands on the
+    // dashboard; after an expired session (or a deep link) it returns here.
+    const keepLocation = signOutReason !== 'logout' && signOutReason !== 'password-changed'
+    return <Navigate to={PATHS.login} replace state={keepLocation ? { from: location } : undefined} />
+  }
   return <Outlet />
 }

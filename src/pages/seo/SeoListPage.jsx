@@ -3,9 +3,8 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Button, Card, DataTable, EmptyState, Input, PageHeader } from '@/components/ui'
 import { env } from '@/config/env'
-import { useAsync } from '@/hooks/useAsync'
+import { useSeoPages } from '@/queries/hooks'
 import { PATHS } from '@/routes/paths'
-import { seoService } from '@/services/seoService'
 import { SEO_LIMITS } from '@/utils/constants'
 import { cn } from '@/utils/cn'
 import { formatDate } from '@/utils/format'
@@ -36,7 +35,7 @@ function MetaHealth({ page }) {
 }
 
 export default function SeoListPage() {
-  const { data: pages, error, isLoading, reload } = useAsync(() => seoService.list(), [])
+  const { data: pages, error, isLoading, reload } = useSeoPages()
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('all')
 
@@ -72,14 +71,22 @@ export default function SeoListPage() {
     },
     {
       key: 'meta_title',
-      header: 'Meta title',
+      header: 'Meta title & description',
       hideBelow: 'md',
-      render: (page) =>
-        page.meta_title ? (
-          <span className="line-clamp-2 max-w-md text-zinc-700">{page.meta_title}</span>
-        ) : (
-          <span className="text-zinc-400 italic">Not set</span>
-        ),
+      render: (page) => (
+        <div className="max-w-md">
+          {page.meta_title ? (
+            <span className="line-clamp-2 text-zinc-700">{page.meta_title}</span>
+          ) : (
+            <span className="text-zinc-400 italic">No meta title</span>
+          )}
+          {page.meta_description ? (
+            <span className="mt-0.5 line-clamp-2 text-xs text-zinc-500">{page.meta_description}</span>
+          ) : (
+            <span className="mt-0.5 block text-xs text-zinc-400 italic">No meta description</span>
+          )}
+        </div>
+      ),
     },
     { key: 'health', header: 'Status', hideBelow: 'sm', render: (page) => <MetaHealth page={page} /> },
     { key: 'updated_at', header: 'Last updated', hideBelow: 'lg', className: 'whitespace-nowrap text-zinc-500', render: (page) => formatDate(page.updated_at) },

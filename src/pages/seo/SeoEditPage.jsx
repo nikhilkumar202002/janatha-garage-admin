@@ -19,17 +19,19 @@ import {
   UnsavedChangesDialog,
 } from '@/components/ui'
 import { env } from '@/config/env'
-import { useAsync } from '@/hooks/useAsync'
+import { useSubmitLock } from '@/hooks/useSubmitLock'
 import { useUnsavedChangesWarning } from '@/hooks/useUnsavedChangesWarning'
+import { useSeoPage, useUpdateSeoPage } from '@/queries/hooks'
 import { PATHS } from '@/routes/paths'
-import { seoService } from '@/services/seoService'
 import { SEO_LIMITS } from '@/utils/constants'
-import { applyFieldErrors, parseApiError } from '@/utils/errors'
+import { applyFieldErrors, notifyError } from '@/utils/errors'
 import { formatDateTime } from '@/utils/format'
 
-function SeoForm({ page, onSaved }) {
+function SeoForm({ page }) {
   const navigate = useNavigate()
+  const { mutateAsync: updateSeo } = useUpdateSeoPage(page.id)
   const [formError, setFormError] = useState(null)
+  const lock = useSubmitLock()
   const {
     register,
     control,
@@ -44,22 +46,25 @@ function SeoForm({ page, onSaved }) {
   const [metaTitle, metaDescription] = useWatch({ control, name: ['meta_title', 'meta_description'] })
   const { blocker } = useUnsavedChangesWarning(isDirty && !isSubmitting)
 
-  const onSubmit = async (values) => {
-    setFormError(null)
-    try {
-      const saved = await seoService.update(page.id, {
-        meta_title: values.meta_title.trim(),
-        meta_description: values.meta_description.trim(),
-      })
-      reset({ meta_title: saved.meta_title, meta_description: saved.meta_description })
-      onSaved(saved)
-      toast.success(`SEO settings for “${saved.page_name}” saved.`)
-    } catch (error) {
-      const { message, fieldErrors } = parseApiError(error, 'Changes could not be saved.')
-      applyFieldErrors(fieldErrors, setError)
-      setFormError(message)
-    }
-  }
+  // Locked against double submits (Enter key + button click).
+  const onSubmit = (values) =>
+    lock(async () => {
+      setFormError(null)
+      try {
+        const response = await updateSeo({
+          meta_title: values.meta_title.trim(),
+          meta_description: values.meta_description.trim(),
+        })
+        // Keep read-only fields if the API returns a partial record.
+        const saved = { ...page, ...response }
+        reset({ meta_title: saved.meta_title ?? '', meta_description: saved.meta_description ?? '' })
+        toast.success(`SEO settings for “${saved.page_name}” saved.`)
+      } catch (error) {
+        const { message, fieldErrors } = notifyError(error, 'Changes could not be saved.')
+        applyFieldErrors(fieldErrors, setError)
+        setFormError(message)
+      }
+    })
 
   const liveUrl = `${env.publicSiteUrl}${page.page_url}`
 
@@ -161,7 +166,7 @@ function SeoForm({ page, onSaved }) {
 
 export default function SeoEditPage() {
   const { id } = useParams()
-  const { data: page, error, isLoading, reload, setData } = useAsync(() => seoService.get(id), [id])
+  const { data: page, error, isLoading, reload } = useSeoPage(id)
 
   if (error) {
     return (
@@ -188,7 +193,7 @@ export default function SeoEditPage() {
           <FormSkeleton />
         </Card>
       ) : (
-        <SeoForm key={page.id} page={page} onSaved={setData} />
+        <SeoForm key={page.id} page={page} />
       )}
     </>
   )
